@@ -46,11 +46,12 @@ app.use(morgan('combined'));
 // Import routes
 const routeRoutes = require('./routes');
 const contactRoutes = require('./contact');
+const authRoutes = require('./auth');
 //const aggregateRoutes = require('./aggregate'); 
-
 // Use routes
 app.use('/api/routes', routeRoutes);
 app.use('/api/contact', contactRoutes);
+app.use('/api/auth', authRoutes);
 //app.use('/api/aggregate', aggregateRoutes);
 
 // Connect to MongoDB
@@ -69,36 +70,3 @@ mongoose
     console.error('MongoDB connection error:', err);
     process.exit(1); // Exit on connection failure
   });
-
-// Scheduled video aggregation - FOR LOCAL DEVELOPMENT ONLY
-/*const cron = require('node-cron');
-const aggregateVideos = require('../jobs/aggregateVideos');
-const Parameter = require('../models/Parameter');
-
-
-// Schedule the aggregation to run every day at midnight
-cron.schedule('0 0 * * *', async () => {
-  console.log('Running daily video aggregation...');
-    try {
-    // Get the current parameter from MongoDB
-    let parameterDoc = await Parameter.findOne({}); // Find the first document in the collection
-    if (!parameterDoc) {
-      // If no document exists, create one
-      parameterDoc = new Parameter({ parameter: 0 });
-      await parameterDoc.save();
-    }
-
-    let parameter = parameterDoc.parameter;
-
-    // Increment the parameter
-    parameter += 25;
-  aggregateVideos(parameter);
-        
-        // Update the parameter in the database
-    parameterDoc.parameter = parameter;
-    await parameterDoc.save();
-  } catch (error) {
-    console.error('Error updating parameter:', error);
-  }
-});
-*/

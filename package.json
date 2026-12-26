@@ -18,17 +18,24 @@
     "axios": "^1.7.9",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2",
+    "express": "^4.22.3",
     "express-rate-limit": "^7.5.0",
     "express-validator": "^7.2.1",
-    "mongoose": "^8.9.5",
-    "node-cron": "^3.0.3",
-    "nodemailer": "^6.10.0",
+    "firebase-admin": "^14.7.0",
+    "mongoose": "^9.13.6",
+    "morgan": "^1.10.0",
+    "nodemailer": "^11.4.0",
     "redis": "^4.7.0",
-    "web-vitals": "^4.2.4",
-    "morgan": "^1.10.0"
+    "web-vitals": "^4.2.4"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "@firebase/util": "1.15.3",
+    "minimatch": "11.0.27"
   }
 }
