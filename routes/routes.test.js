@@ -12,19 +12,32 @@ let baseUrl;
 let capturedSearch;
 let capturedSkip;
 let capturedLimit;
+let capturedSelect;
 let capturedDetailId;
+let searchRoutes;
+let listRoutes;
+let countResult;
+let findError;
+let countError;
 let detailRoute;
 let detailError;
+
+const originalCountDocuments = Route.countDocuments;
+const originalFind = Route.find;
+const originalFindById = Route.findById;
 
 before(async () => {
   Route.countDocuments = async (search) => {
     capturedSearch = search;
-    return 12;
+    if (countError) throw countError;
+    return countResult;
   };
   Route.find = (search) => {
     capturedSearch = search;
-    return {
-      select() {
+    if (findError) throw findError;
+    const query = {
+      select(selection) {
+        capturedSelect = selection;
         return this;
       },
       skip(value) {
@@ -33,9 +46,16 @@ before(async () => {
       },
       limit(value) {
         capturedLimit = value;
-        return Promise.resolve([{ _id: 'route-1' }]);
+        return Promise.resolve(searchRoutes);
+      },
+      then(resolve, reject) {
+        const routes = capturedSelect === '-videos'
+          ? listRoutes.map(({ videos, ...route }) => route)
+          : listRoutes;
+        return Promise.resolve(routes).then(resolve, reject);
       },
     };
+    return query;
   };
   Route.findById = async (id) => {
     capturedDetailId = id;
@@ -49,6 +69,9 @@ before(async () => {
 });
 
 after(async () => {
+  Route.countDocuments = originalCountDocuments;
+  Route.find = originalFind;
+  Route.findById = originalFindById;
   await new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
@@ -58,7 +81,13 @@ beforeEach(() => {
   capturedSearch = undefined;
   capturedSkip = undefined;
   capturedLimit = undefined;
+  capturedSelect = undefined;
   capturedDetailId = undefined;
+  searchRoutes = [{ _id: 'route-1' }];
+  listRoutes = [{ _id: 'route-2', name: 'Soul Ignition', videos: [{ url: 'video-url' }] }];
+  countResult = 12;
+  findError = undefined;
+  countError = undefined;
   detailRoute = { _id: '679180fbade31311fc5db22a', name: 'Soul Ignition' };
   detailError = undefined;
 });
@@ -81,6 +110,9 @@ test('treats regex metacharacters in the query as literal text', async () => {
   assert.equal(response.status, 200);
   assert.equal(body.currentPage, 1);
   assert.equal(body.totalResults, 12);
+  assert.equal(body.totalPages, 2);
+  assert.deepEqual(Object.keys(body), ['totalResults', 'totalPages', 'currentPage', 'routes']);
+  assert.deepEqual(body.routes, [{ _id: 'route-1' }]);
   assert.equal(capturedSearch.$or[0].name.source, '\\[Red\\]\\.\\* Rock');
   assert.equal(capturedLimit, 10);
 });
@@ -93,6 +125,55 @@ test('trims the query and applies the requested page and limit', async () => {
   assert.equal(capturedSearch.$or[0].name.test('Pictured Rocks'), true);
   assert.equal(capturedSkip, 50);
   assert.equal(capturedLimit, 25);
+});
+
+test('uses default pagination and returns an empty search result', async () => {
+  countResult = 0;
+  searchRoutes = [];
+  const { response, body } = await search({ query: 'No matching route' });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(body, {
+    totalResults: 0,
+    totalPages: 0,
+    currentPage: 1,
+    routes: [],
+  });
+  assert.equal(capturedSkip, 0);
+  assert.equal(capturedLimit, 10);
+});
+
+test('returns a generic error when route search fails', async () => {
+  countError = new Error('sensitive database detail');
+  const { response, body } = await search({ query: 'Red Rock' });
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(body, { error: 'An error occurred while searching routes' });
+});
+
+test('lists routes with videos without returning the videos field', async () => {
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/routes`);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), [{ _id: 'route-2', name: 'Soul Ignition' }]);
+  assert.deepEqual(capturedSearch, { 'videos.0': { $exists: true } });
+  assert.equal(capturedSelect, '-videos');
+});
+
+test('returns an empty array when no routes have videos', async () => {
+  listRoutes = [];
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/routes`);
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), []);
+});
+
+test('returns the database error when listing routes fails', async () => {
+  findError = new Error('database unavailable');
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/routes`);
+
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { error: 'database unavailable' });
 });
 
 for (const page of ['abc', '0', '-1', '1.5', '2abc']) {
@@ -121,6 +202,16 @@ test('rejects duplicate query parameters', async () => {
   assert.equal(response.status, 400);
   assert.equal(body.error, 'A non-empty query parameter is required');
   assert.equal(capturedSearch, undefined);
+});
+
+test('rejects a missing or whitespace-only search query', async () => {
+  for (const params of [{}, { query: '   ' }]) {
+    const { response, body } = await search(params);
+
+    assert.equal(response.status, 400);
+    assert.equal(body.error, 'A non-empty query parameter is required');
+    assert.equal(capturedSearch, undefined);
+  }
 });
 
 test('rejects queries longer than 100 characters', async () => {
