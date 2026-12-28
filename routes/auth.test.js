@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { after, before, test } = require('node:test');
+const { after, afterEach, before, test } = require('node:test');
 const express = require('express');
 const firebaseAdmin = require('../services/firebaseAdmin');
 const authRoutes = require('./auth');
@@ -19,9 +19,14 @@ before(async () => {
 });
 
 after(async () => {
+  firebaseAdmin.verifyIdToken = verifyIdToken;
   await new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
   });
+});
+
+afterEach(() => {
+  firebaseAdmin.verifyIdToken = verifyIdToken;
 });
 
 test('returns 401 when the bearer token is missing', async () => {
@@ -60,6 +65,18 @@ test('returns only the authenticated user identity fields', async () => {
     emailVerified: true,
   });
   assert.equal(verifiedToken, 'valid-token');
+});
+
+test('returns null email and false verification when those claims are absent', async () => {
+  firebaseAdmin.verifyIdToken = async () => ({ uid: 'firebase-user-2' });
+  const response = await fetch(baseUrl, { headers: { authorization: 'Bearer valid-token' } });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    uid: 'firebase-user-2',
+    email: null,
+    emailVerified: false,
+  });
 });
 
 test('returns 503 when Firebase verification is unavailable', async () => {
